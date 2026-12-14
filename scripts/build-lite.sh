@@ -16,7 +16,7 @@
 #     OpenInTerminal/Icons.xcassets (NSImage(named:) fallback icons for editors
 #     that are not installed); these are missing, installed apps still get their
 #     real icon via NSWorkspace.
-#   - The Core framework's own Icons.xcassets is not compiled either
+#   - The Core target's own Icons.xcassets is not compiled either
 #     (SF.cube image literal and context_menu_icon_terminal fallbacks).
 #   - The Icon Composer file AppIcon.icon is not compiled; the classic
 #     AppIcon.appiconset PNGs are used instead.
@@ -97,29 +97,21 @@ PY
   iconutil -c icns "$iconset" -o "$out"
 }
 
-# ---------------------------------------------------------------- Core framework
-CORE_VERSION="$(setting "$CORE_PBXPROJ" MARKETING_VERSION | head -1)"
-# the Core target is the one with PRODUCT_BUNDLE_IDENTIFIER wang.jianing.app.OpenInTerminalCore
-CORE_VERSION="$(grep -B12 -A3 'PRODUCT_BUNDLE_IDENTIFIER = wang.jianing.app.OpenInTerminalCore;' "$CORE_PBXPROJ" \
-  | grep MARKETING_VERSION | head -1 | sed -E 's/.*= *//; s/;.*//')"
-CORE_BUNDLE_ID="wang.jianing.app.OpenInTerminalCore"
+# ---------------------------------------------------------------- Core (static lib)
 CORE_SRC=()
 while IFS= read -r f; do CORE_SRC+=("$f"); done < <(
   # Sources phase of the Core target = the swift files under OpenInTerminalCore/
   swift_sources "$CORE_PBXPROJ" "$CORE_DIR" "$CORE_NAME")
-echo "Core: ${#CORE_SRC[@]} source files, version $CORE_VERSION"
+echo "Core: ${#CORE_SRC[@]} source files (linked statically)"
 
 for arch in $ARCHS_LIST; do
   d="$WORK/core-$arch"; mkdir -p "$d"
   swiftc -O -swift-version 5 -target "$arch-apple-macos$DEPLOY" \
     -module-name "$CORE_NAME" -parse-as-library \
     -import-objc-header "$CORE_DIR/$CORE_NAME.h" \
-    -emit-library -emit-module -emit-module-path "$d/$CORE_NAME.swiftmodule" \
-    -Xlinker -install_name -Xlinker "@rpath/$CORE_NAME.framework/Versions/A/$CORE_NAME" \
-    -framework ScriptingBridge -framework Cocoa -framework Carbon \
-    "${CORE_SRC[@]}" -o "$d/$CORE_NAME"
+    -emit-library -static -emit-module -emit-module-path "$d/$CORE_NAME.swiftmodule" \
+    "${CORE_SRC[@]}" -o "$d/lib$CORE_NAME.a"
 done
-cp "$WORK/core-arm64/$CORE_NAME" "$WORK/$CORE_NAME.universal"
 
 # ---------------------------------------------------------------- Apps
 for APP in $APPS; do
@@ -138,33 +130,15 @@ for APP in $APPS; do
   for arch in $ARCHS_LIST; do
     d="$WORK/$APP-$arch"; mkdir -p "$d"
     swiftc -O -swift-version 5 -target "$arch-apple-macos$DEPLOY" \
-      -module-name "${APP//-/_}" -I "$WORK/core-$arch" "$WORK/core-$arch/$CORE_NAME" \
-      -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
-      -framework Cocoa -framework ScriptingBridge \
+      -module-name "${APP//-/_}" -I "$WORK/core-$arch" -Xlinker -force_load -Xlinker "$WORK/core-$arch/lib$CORE_NAME.a" \
+      -framework Cocoa -framework ScriptingBridge -framework Carbon \
       "${SRC[@]}" -o "$d/$APP"
   done
 
   BUNDLE="$OUT/$APP.app"
   C="$BUNDLE/Contents"
-  mkdir -p "$C/MacOS" "$C/Resources" "$C/Frameworks"
+  mkdir -p "$C/MacOS" "$C/Resources"
   cp "$WORK/$APP-arm64/$APP" "$C/MacOS/$APP"
-
-  # embedded framework (versioned layout)
-  FW="$C/Frameworks/$CORE_NAME.framework"
-  mkdir -p "$FW/Versions/A/Resources"
-  cp "$WORK/$CORE_NAME.universal" "$FW/Versions/A/$CORE_NAME"
-  resolve_plist "$CORE_DIR/Info.plist" "$FW/Versions/A/Resources/Info.plist" \
-    "DEVELOPMENT_LANGUAGE=en" "EXECUTABLE_NAME=$CORE_NAME" "PRODUCT_NAME=$CORE_NAME" \
-    "PRODUCT_BUNDLE_IDENTIFIER=$CORE_BUNDLE_ID" "MARKETING_VERSION=$CORE_VERSION" \
-    "CURRENT_PROJECT_VERSION=1"
-  # Core's localized strings (group OpenInTerminal/*.lproj in the Core target)
-  for lproj in "$REPO"/OpenInTerminal/*.lproj; do
-    mkdir -p "$FW/Versions/A/Resources/$(basename "$lproj")"
-    cp "$lproj/Localizable.strings" "$FW/Versions/A/Resources/$(basename "$lproj")/"
-  done
-  ln -s A "$FW/Versions/Current"
-  ln -s "Versions/Current/$CORE_NAME" "$FW/$CORE_NAME"
-  ln -s "Versions/Current/Resources" "$FW/Resources"
 
   # Info.plist
   resolve_plist "$TGT_DIR/Info.plist" "$C/Info.plist" \
@@ -184,8 +158,8 @@ for APP in $APPS; do
   # Xcode ships .strings as binary plists
   find "$C/Resources" -name '*.strings' -exec plutil -convert binary1 {} \;
 
-  # ad-hoc signing: framework first, then app with hardened runtime + entitlements
-  codesign --force --options runtime -s - "$FW"
+  # ad-hoc signing with hardened runtime + entitlements. Core is linked
+  # statically: an embedded ad-hoc framework would fail library validation.
   codesign --force --options runtime --entitlements "$ENT" -s - "$BUNDLE"
   echo "built $BUNDLE"
 done
