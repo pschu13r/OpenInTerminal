@@ -36,7 +36,7 @@ Requires only the Xcode Command Line Tools (`xcode-select --install`). No full X
 scripts/build-lite.sh [output-dir]
 ```
 
-   The script reads sources and settings from the Xcode projects and builds both apps with `swiftc`. It writes `OpenInTerminal-Lite.app` and `OpenInEditor-Lite.app` into `output-dir`. If you omit the argument, it uses the default path hardcoded at the top of the script (`OUT`), so pass an explicit directory. The apps are arm64 only, target macOS 12 or later, and are ad-hoc signed with the hardened runtime. `OpenInTerminalCore` is linked statically.
+   The script reads sources and settings from the Xcode projects and builds both apps with `swiftc`. It writes `OpenInTerminal-Lite.app` and `OpenInEditor-Lite.app` into `build/` in the repo root. Pass an optional `output-dir` argument to write them elsewhere. The apps are arm64 only, target macOS 12 or later, and are ad-hoc signed with the hardened runtime. `OpenInTerminalCore` is linked statically.
 
 2. Copy both `.app` bundles into `/Applications`.
 3. Hold down the `Cmd` key and drag each app into the Finder toolbar.

@@ -21,12 +21,12 @@
 #   - The Icon Composer file AppIcon.icon is not compiled; the classic
 #     AppIcon.appiconset PNGs are used instead.
 #
-# Usage: scripts/build-lite.sh [output-dir]
+# Usage: scripts/build-lite.sh [output-dir]   (default: build/ in the repo root)
 #
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="${1:-/private/tmp/claude-501/s/019295650812/scratchpad/oit-build}"
+OUT="${1:-$REPO/build}"
 DEPLOY="12.0"
 ARCHS_LIST="arm64"
 CORE_NAME="OpenInTerminalCore"
